@@ -1,0 +1,163 @@
+
+import pandas as pd
+import sqlite3
+import hashlib
+import shutil
+from pathlib import Path
+
+# Project folders
+BASE_DIR = Path(__file__).parent
+DATA_FOLDER = BASE_DIR / "data"
+RAW_FOLDER = BASE_DIR / "raw"
+
+RAW_FOLDER.mkdir(exist_ok=True)
+
+DATABASE = BASE_DIR / "transactions.db"
+
+
+# Calculate SHA-256 checksum
+def calculate_checksum(file_path):
+    sha256 = hashlib.sha256()
+
+    with open(file_path, "rb") as file:
+        for chunk in iter(lambda: file.read(4096), b""):
+            sha256.update(chunk)
+
+    return sha256.hexdigest()
+
+
+# Find monthly transaction files
+files = sorted(DATA_FOLDER.glob("*.csv"))
+
+if len(files) != 12:
+    raise ValueError(
+        f"Expected 12 monthly CSV files, found {len(files)}"
+    )
+
+load_log = []
+total_rows = 0
+
+# Connect to database
+connection = sqlite3.connect(DATABASE)
+
+try:
+    # Process all 12 files
+    for index, file in enumerate(files):
+
+        print(f"\nLoading: {file.name}")
+
+        # Checksum before loading
+        checksum_before = calculate_checksum(file)
+
+        # Copy original file unchanged
+        raw_file = RAW_FOLDER / file.name
+        shutil.copy2(file, raw_file)
+
+        # Verify backup matches original
+        backup_checksum = calculate_checksum(raw_file)
+
+        if checksum_before != backup_checksum:
+            raise ValueError(f"Backup verification failed: {file.name}")
+
+        # Read transaction data
+        df = pd.read_csv(raw_file)
+
+        # Count rows excluding header
+        original_rows = len(df)
+
+        # No exclusion rules have been supplied,
+        # so all rows are loaded.
+        set_aside_rows = 0
+
+        # Add source filename
+        df["_source_file"] = file.name
+
+        # Load into raw database table
+        df.to_sql(
+            "raw_transactions",
+            connection,
+            if_exists="replace" if index == 0 else "append",
+            index=False
+        )
+
+        loaded_rows = len(df)
+
+        # Verify original file remains unchanged
+        checksum_after = calculate_checksum(file)
+
+        checksum_match = (
+            checksum_before == checksum_after
+        )
+
+        # Monthly reconciliation
+        difference = (
+            original_rows - loaded_rows - set_aside_rows
+        )
+
+        load_log.append({
+            "file_name": file.name,
+            "original_rows": original_rows,
+            "loaded_rows": loaded_rows,
+            "set_aside_rows": set_aside_rows,
+            "difference": difference,
+            "checksum_before": checksum_before,
+            "checksum_after": checksum_after,
+            "checksum_match": checksum_match
+        })
+
+        total_rows += original_rows
+
+        print("Original rows:", original_rows)
+        print("Loaded rows:", loaded_rows)
+        print("Difference:", difference)
+        print("Checksum matched:", checksum_match)
+
+    # Save load log
+    log_df = pd.DataFrame(load_log)
+
+    log_df.to_csv(
+        BASE_DIR / "load_log.csv",
+        index=False
+    )
+
+    # Verify database row count
+    database_rows = pd.read_sql_query(
+        "SELECT COUNT(*) AS total FROM raw_transactions",
+        connection
+    )["total"][0]
+
+    # Final verification
+    print("\n========== FINAL REPORT ==========")
+
+    print("Files processed:", len(files))
+    print("Original total rows:", total_rows)
+    print("Database total rows:", database_rows)
+
+    print(
+        "Row count matched:",
+        total_rows == database_rows
+    )
+
+    print(
+        "All monthly reconciliations passed:",
+        (log_df["difference"] == 0).all()
+    )
+
+    print(
+        "All checksums matched:",
+        log_df["checksum_match"].all()
+    )
+
+    if (
+        total_rows == database_rows
+        and (log_df["difference"] == 0).all()
+        and log_df["checksum_match"].all()
+    ):
+        print("\nSUCCESS: All verification checks passed!")
+
+    else:
+        print("\nWARNING: Verification failed!")
+
+finally:
+    connection.close()
+    
