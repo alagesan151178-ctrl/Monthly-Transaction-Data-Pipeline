@@ -1,0 +1,13 @@
+File,Original Rows,Loaded Rows,Difference,Status
+transactions_02.csv,8,8,0,PASS
+transactions_10.csv,8,8,0,PASS
+transactions_03.csv,8,8,0,PASS
+transactions_11.csv,8,8,0,PASS
+transactions_04.csv,8,8,0,PASS
+transactions_06.csv,8,8,0,PASS
+transactions_05.csv,8,8,0,PASS
+transactions_07.csv,8,8,0,PASS
+transactions_09.csv,8,8,0,PASS
+transactions_12.csv,8,8,0,PASS
+transactions_08.csv,8,8,0,PASS
+transactions_01.csv,8,8,0,PASS
