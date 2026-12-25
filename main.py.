@@ -27,7 +27,7 @@ def calculate_checksum(file_path):
 
 
 # Find monthly transaction files
-files = sorted(DATA_FOLDER.glob("*.csv"))
+files = sorted((DATA_FOLDER / "raw").glob("*.csv"))
 
 if len(files) != 12:
     raise ValueError(
